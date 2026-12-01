@@ -51,6 +51,7 @@ class RepoOut(BaseModel):
     default_branch: str
     is_public: bool
     llm_opt_in: bool
+    public_report: bool = False
     created_at: datetime
 
 
@@ -127,6 +128,27 @@ def add_repo(
 @router.get("/{repo_id}", response_model=RepoOut)
 def get_repo(repo_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
     return _own_repo_or_404(db, user, repo_id)
+
+
+class RepoUpdate(BaseModel):
+    public_report: bool | None = None
+
+
+@router.patch("/{repo_id}", response_model=RepoOut)
+def update_repo(
+    repo_id: UUID,
+    body: RepoUpdate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    repo = _own_repo_or_404(db, user, repo_id)
+    new_settings = dict(repo.settings or {})
+    if body.public_report is not None:
+        new_settings["public_report"] = body.public_report
+    repo.settings = new_settings  # a new dict, so the change is noticed
+    db.commit()
+    db.refresh(repo)
+    return repo
 
 
 @router.delete("/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)

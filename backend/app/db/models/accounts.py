@@ -76,3 +76,8 @@ class Repo(Base):
     @property
     def full_name(self) -> str:
         return f"{self.github_owner}/{self.github_name}"
+
+    @property
+    def public_report(self) -> bool:
+        """The owner has switched on the public badge and report page. Off by default."""
+        return bool((self.settings or {}).get("public_report"))

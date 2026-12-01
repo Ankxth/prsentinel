@@ -67,6 +67,7 @@ export type Repo = {
   default_branch: string;
   is_public: boolean;
   llm_opt_in: boolean;
+  public_report: boolean;
   created_at: string;
 };
 
@@ -299,3 +300,45 @@ export const summarizeFile = (repoId: string, path: string) =>
     `/v1/repos/${repoId}/context/file/summary?path=${encodeURIComponent(path)}`,
     { method: "POST" },
   );
+
+export const updateRepo = (repoId: string, patch: { public_report?: boolean }) =>
+  apiFetch<Repo>(`/v1/repos/${repoId}`, { method: "PATCH", body: JSON.stringify(patch) });
+
+export type PublicRunCounts = {
+  functions: number;
+  functions_tested: number;
+  catches: number;
+  flaky: number;
+  odd: number;
+  unreliable: number;
+  new_fails: number;
+  same: number;
+};
+
+export type PublicReport = {
+  full_name: string;
+  default_branch: string;
+  state: string;
+  runs: {
+    sha: string;
+    event: string;
+    status: string;
+    state: string;
+    started_at: string;
+    counts: PublicRunCounts | null;
+  }[];
+  note: string;
+};
+
+/** The public report needs no sign-in, so no token is sent. */
+export async function getPublicReport(owner: string, repo: string): Promise<PublicReport> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/public/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
+  } catch {
+    throw new ApiError(0, "Cannot reach the server.");
+  }
+  if (response.status === 404) throw new ApiError(404, "There is no public report for this repository.");
+  if (!response.ok) throw new ApiError(response.status, `Request failed (${response.status}).`);
+  return (await response.json()) as PublicReport;
+}

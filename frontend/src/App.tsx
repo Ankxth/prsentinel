@@ -3,11 +3,12 @@ import AccountSection from "./components/AccountSection";
 import ReposPage from "./components/ReposPage";
 import Home from "./components/Home";
 import Logo from "./components/Logo";
+import PublicReport from "./components/PublicReport";
 import SignIn from "./components/SignIn";
 import { Skeleton } from "./components/ui";
 import { getMe, type Me } from "./lib/api";
 import { clearCache, readCache, writeCache } from "./lib/cache";
-import { closeRunPage, openHomePage, restoreRunLink, useIsHomeHash, useRunIdFromHash } from "./lib/route";
+import { closeRunPage, openHomePage, restoreRunLink, useIsHomeHash, useReportFromHash, useRunIdFromHash } from "./lib/route";
 import { useTheme } from "./lib/theme";
 import { supabase } from "./lib/supabase";
 import { useSession } from "./lib/useSession";
@@ -33,6 +34,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const runId = useRunIdFromHash();
   const isHome = useIsHomeHash();
+  const report = useReportFromHash();
   const [theme, toggleTheme] = useTheme();
 
   useEffect(() => {
@@ -65,6 +67,21 @@ export default function App() {
   async function signOut() {
     clearCache();
     await supabase!.auth.signOut();
+  }
+
+  // A public report needs no login, so it is shown before anything else.
+  if (report) {
+    return (
+      <>
+        <header className="topbar">
+          <div className="topbar-inner">
+            <a className="brand" href="#/home"><Logo />PRSentinel</a>
+            <ThemeButton theme={theme} onToggle={toggleTheme} />
+          </div>
+        </header>
+        <main><PublicReport owner={report.owner} repo={report.repo} /></main>
+      </>
+    );
   }
 
   if (!supabase) {

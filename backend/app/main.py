@@ -21,6 +21,7 @@ from app.api import (
     health,
     me,
     mutation,
+    public,
     repair,
     repos,
     results,
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(findings.router)
     app.include_router(triage.router)
     app.include_router(agent.router)
+    app.include_router(public.router)
     return app
 
 

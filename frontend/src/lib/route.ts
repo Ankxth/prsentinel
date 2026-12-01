@@ -75,3 +75,25 @@ export function restoreRunLink(): void {
     // ignore
   }
 }
+
+// A public report page, for example #/report/owner/repo. It needs no sign-in.
+const REPORT_HASH = /^#\/report\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/;
+
+export function reportFromHash(hash: string): { owner: string; repo: string } | null {
+  const match = REPORT_HASH.exec(hash);
+  return match ? { owner: match[1], repo: match[2] } : null;
+}
+
+export function reportLink(owner: string, repo: string): string {
+  return `${window.location.origin}${window.location.pathname}#/report/${owner}/${repo}`;
+}
+
+export function useReportFromHash(): { owner: string; repo: string } | null {
+  const [report, setReport] = useState(() => reportFromHash(window.location.hash));
+  useEffect(() => {
+    const update = () => setReport(reportFromHash(window.location.hash));
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return report;
+}

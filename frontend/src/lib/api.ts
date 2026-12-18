@@ -203,7 +203,7 @@ export type FindingsView = {
   run_id: string;
   status: string;
   scanners: ScannerView[];
-  counts: { new: number; existing: number; unknown: number };
+  counts: { new: number; existing: number; unknown: number; dismissed?: number };
   omitted: number;
   note: string;
   findings: FindingView[];
@@ -342,3 +342,70 @@ export async function getPublicReport(owner: string, repo: string): Promise<Publ
   if (!response.ok) throw new ApiError(response.status, `Request failed (${response.status}).`);
   return (await response.json()) as PublicReport;
 }
+
+// ---------------------------------------------------------------- W2: findings over time, settings
+
+export type DismissReason = "false_alarm" | "accepted_risk" | "not_production" | "other";
+
+export const DISMISS_REASON_TEXT: Record<DismissReason, string> = {
+  false_alarm: "False alarm",
+  accepted_risk: "Accepted risk",
+  not_production: "Not in production code",
+  other: "Other",
+};
+
+export type FindingState = {
+  id: string;
+  state: "open" | "fixed" | "dismissed";
+  tool: string;
+  rule_id: string;
+  severity: string;
+  file: string | null;
+  line: number | null;
+  /** Scanner text: untrusted, show as plain text. */
+  message: string;
+  dismiss_reason: DismissReason | null;
+  /** Owner's own note. */
+  dismiss_note: string | null;
+  first_seen_sha: string;
+  last_seen_sha: string;
+  last_seen_at: string;
+  fixed_sha: string | null;
+  fixed_at: string | null;
+  run_id: string | null;
+  triage: string | null;
+  proof: string | null;
+};
+
+export type RepoFindings = {
+  counts: { open: number; fixed: number; dismissed: number };
+  findings: FindingState[];
+  note: string;
+};
+
+export const getRepoFindings = (repoId: string, state: "open" | "fixed" | "dismissed" | "all") =>
+  apiFetch<RepoFindings>(`/v1/repos/${repoId}/findings?state=${state}`);
+
+export const dismissFinding = (id: string, reason: DismissReason, note: string) =>
+  apiFetch<FindingState>(`/v1/findings/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ state: "dismissed", reason, note: note.trim() || null }),
+  });
+
+export const reopenFinding = (id: string) =>
+  apiFetch<FindingState>(`/v1/findings/${id}`, { method: "PATCH", body: JSON.stringify({ state: "open" }) });
+
+export type RepoSettings = {
+  ignored_paths: string[];
+  run_on: "both" | "pull_request" | "push";
+  skip_drafts: boolean;
+  public_report: boolean;
+};
+
+export const getRepoSettings = (repoId: string) => apiFetch<RepoSettings>(`/v1/repos/${repoId}/settings`);
+export const saveRepoSettings = (repoId: string, body: RepoSettings) =>
+  apiFetch<RepoSettings>(`/v1/repos/${repoId}/settings`, { method: "PUT", body: JSON.stringify(body) });
+
+export type Allowance = { used: number; limit: number };
+export type RepoUsage = { tokens_today: { repo: Allowance; account: Allowance }; note: string };
+export const getRepoUsage = (repoId: string) => apiFetch<RepoUsage>(`/v1/repos/${repoId}/usage`);

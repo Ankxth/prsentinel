@@ -25,6 +25,7 @@ from app.db.models.accounts import Repo, User
 from app.db.models.findings import Finding, FindingAttempt
 from app.db.models.runs import Run
 from app.db.session import get_db
+from app.services import finding_state, repo_settings
 from app.services.proof import HOW_TO_READ
 from app.services.findings import build_findings_view, clean, clean_path
 
@@ -107,7 +108,13 @@ def post_findings(
                 origin=item.origin if item.tool in compared else "unknown",
             )
         )
+    # Findings in folders the owner chose to ignore are dropped before anything is stored.
+    repo = db.get(Repo, run.repo_id)
+    ignored = repo_settings.get(repo)["ignored_paths"]
+    rows = [r for r in rows if not repo_settings.is_ignored(r.file, ignored)]
     db.add_all(rows)
+    ran_tools = {s.tool for s in body.scanners if s.status == "ran"}
+    finding_state.sync(db, run, repo, rows, ran_tools, body.omitted)
 
     scanners = []
     for scanner in body.scanners:

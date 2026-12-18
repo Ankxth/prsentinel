@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 from app.db.models.run_functions import FunctionTestResult, RunFunction
 from app.db.models.runs import Run
 from app.services import classifier as c
-from app.services.findings import SCANNER_NOTE, count_origins, load_findings, scanner_rows
+from app.services.findings import (
+    SCANNER_NOTE,
+    count_origins,
+    dismissed_count,
+    load_findings,
+    scanner_rows,
+)
 from app.services.proof import NEXT_STEP, PROOF_NOTE
 from app.services.proof import LABELS as PROOF_LABELS
 from app.services.triage import TRIAGE_NOTE
@@ -298,8 +304,9 @@ def _security_section(run: Run, db: Session) -> list[str]:
     old code) are listed; findings that already existed are only counted. A scanner that could
     not run is said so, and "no findings" is never worded as "safe"."""
     scanners = scanner_rows(run)
-    rows = load_findings(db, run.id)
-    if not scanners and not rows:
+    rows = load_findings(db, run)
+    dismissed = dismissed_count(db, run)
+    if not scanners and not rows and not dismissed:
         return []
 
     lines = ["#### Security checks", ""]
@@ -336,6 +343,8 @@ def _security_section(run: Run, db: Session) -> list[str]:
         lines.append(text)
     else:
         lines.append("No scanner ran, so nothing was checked. This is **not** a pass.")
+    if dismissed:
+        lines.append(f"{dismissed} finding(s) you dismissed are not listed.")
     lines.append("")
 
     listed = [f for f in rows if f.origin in ("new", "unknown")]

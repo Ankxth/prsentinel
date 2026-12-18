@@ -26,6 +26,7 @@ from app.db.models.accounts import Repo, User
 from app.db.models.runs import Run
 from app.db.session import get_db
 from app.services.comment import COMMENT_MARKER, build_comment
+from app.services import repo_settings
 from app.services.run_functions import register_functions
 
 router = APIRouter(tags=["runs"])
@@ -45,6 +46,8 @@ class StartRunIn(BaseModel):
     contract_version: int
     changed_files: int = Field(default=0, ge=0, le=100_000)
     changed_functions: list[ChangedFunction] = Field(default_factory=list, max_length=500)
+    # True when the event is a draft pull request (read by the Action from the GitHub event).
+    draft: bool = False
 
 
 class Limits(BaseModel):
@@ -60,7 +63,26 @@ class StartRunOut(BaseModel):
     limits: Limits
 
 
-@router.post("/v1/runs", response_model=StartRunOut)
+class SkippedOut(BaseModel):
+    """The owner's settings say not to run for this event. Nothing is stored or posted."""
+
+    contract_version: int
+    skipped: bool = True
+    reason: str
+
+
+def skip_reason(repo: Repo, event: str, draft: bool) -> str | None:
+    chosen = repo_settings.get(repo)
+    if event == "pull_request" and chosen["run_on"] == "push":
+        return "This repository is set to run on pushes only (Settings in the dashboard)."
+    if event == "push" and chosen["run_on"] == "pull_request":
+        return "This repository is set to run on pull requests only (Settings in the dashboard)."
+    if event == "pull_request" and draft and chosen["skip_drafts"]:
+        return "This is a draft pull request and the repository skips drafts (Settings)."
+    return None
+
+
+@router.post("/v1/runs", response_model=StartRunOut | SkippedOut)
 def start_run(
     body: StartRunIn,
     response: Response,
@@ -83,6 +105,13 @@ def start_run(
             detail=f"Events of type '{claims.event_name}' are not analysed.",
         )
 
+    reason = skip_reason(repo, claims.event_name, body.draft)
+    if reason:
+        return SkippedOut(contract_version=CONTRACT_VERSION, reason=reason)
+
+    ignored = repo_settings.get(repo)["ignored_paths"]
+    functions = [f for f in body.changed_functions if not repo_settings.is_ignored(f.file, ignored)]
+
     run = db.scalar(
         select(Run).where(
             Run.repo_id == repo.id,
@@ -102,13 +131,13 @@ def start_run(
             status="running",
             summary={
                 "changed_files": body.changed_files,
-                "changed_functions": [f.model_dump() for f in body.changed_functions],
+                "changed_functions": [f.model_dump() for f in functions],
             },
         )
         db.add(run)
         db.commit()
         db.refresh(run)
-        register_functions(db, run, [f.model_dump() for f in body.changed_functions])
+        register_functions(db, run, [f.model_dump() for f in functions])
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
 
     return StartRunOut(

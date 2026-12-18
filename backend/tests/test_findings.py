@@ -129,7 +129,7 @@ def test_the_owner_sees_the_findings_new_first(client, run, db, make_token):
     response = client.get(f"/v1/runs/{run.id}/findings", headers=owner_headers(db, make_token))
     assert response.status_code == 200
     data = response.json()
-    assert data["counts"] == {"new": 2, "existing": 1, "unknown": 0}
+    assert data["counts"] == {"new": 2, "existing": 1, "unknown": 0, "dismissed": 0}
     assert [f["rule_id"] for f in data["findings"]] == ["B602", "B404", "B105"]
     assert "not proof" in data["note"]
     assert data["scanners"][0]["tool"] == "bandit"

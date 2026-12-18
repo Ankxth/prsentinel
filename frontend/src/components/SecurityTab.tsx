@@ -164,6 +164,9 @@ export default function SecurityTab({ data }: { data: FindingsView }) {
       <div className={`verdict ${tone}`}>
         <h2>{title}</h2>
         <p>{body}</p>
+        {(counts.dismissed ?? 0) > 0 && (
+          <p className="muted small">{counts.dismissed} finding(s) you dismissed are not listed.</p>
+        )}
         {data.scanners.length > 0 && (
           <div className="chips" style={{ marginTop: 12 }}>
             {data.scanners.map((s) => (

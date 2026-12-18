@@ -78,6 +78,10 @@ def is_fork_pr(event_name, event):
     return head != base
 
 
+def is_draft_pr(event_name, event):
+    return event_name == "pull_request" and bool((event.get("pull_request") or {}).get("draft"))
+
+
 def run(env):
     """Do the whole job. Returns (exit_code)."""
     api_url = (env.get("PRSENTINEL_API_URL") or "").rstrip("/")
@@ -118,8 +122,15 @@ def run(env):
         started = client.request_json(
             "POST", api_url + "/v1/runs", token=identity,
             body={"contract_version": CONTRACT_VERSION, "changed_files": count,
-                  "changed_functions": functions[:500]},
+                  "changed_functions": functions[:500],
+                  "draft": is_draft_pr(event_name, event)},
             **kwargs)
+        if started.get("skipped"):
+            # The owner's settings say not to run for this event: say why, post nothing.
+            message = "PRSentinel skipped this run: %s" % started.get("reason", "see the repository settings.")
+            annotate("notice", message)
+            write_summary(env, "### PRSentinel\n" + message)
+            return 0
         run_id, run_token = started["run_id"], started["run_token"]
         log("PRSentinel: run %s started for %s." % (run_id, started.get("repo")))
 

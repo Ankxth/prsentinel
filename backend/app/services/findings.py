@@ -11,8 +11,9 @@ from collections import Counter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models.findings import Finding
+from app.db.models.findings import Finding, FindingState
 from app.db.models.runs import Run
+from app.services.finding_state import dismissed_fingerprints
 
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2, "unknown": 3}
 ORIGIN_RANK = {"new": 0, "unknown": 1, "existing": 2}
@@ -48,9 +49,29 @@ def _sort_key(f: Finding) -> tuple:
     )
 
 
-def load_findings(db: Session, run_id) -> list[Finding]:
-    rows = list(db.scalars(select(Finding).where(Finding.run_id == run_id)))
+def load_findings(db: Session, run: Run, include_dismissed: bool = False) -> list[Finding]:
+    """The run's findings, most important first. Findings the owner dismissed are left out
+    (they are only counted, see `dismissed_count`) unless asked for."""
+    rows = list(db.scalars(select(Finding).where(Finding.run_id == run.id)))
+    if not include_dismissed:
+        hidden = dismissed_fingerprints(db, run.repo_id)
+        rows = [r for r in rows if r.fingerprint not in hidden]
     return sorted(rows, key=_sort_key)
+
+
+def dismissed_count(db: Session, run: Run) -> int:
+    hidden = dismissed_fingerprints(db, run.repo_id)
+    if not hidden:
+        return 0
+    return len(
+        list(
+            db.scalars(
+                select(Finding.id).where(
+                    Finding.run_id == run.id, Finding.fingerprint.in_(hidden)
+                )
+            )
+        )
+    )
 
 
 def scanner_rows(run: Run) -> list[dict]:
@@ -66,18 +87,23 @@ def count_origins(rows: list[Finding]) -> dict[str, int]:
 def build_findings_view(run: Run, db: Session) -> dict:
     from app.services.proof import NEXT_STEP  # here, not at the top: proof.py imports this module
 
-    rows = load_findings(db, run.id)
+    rows = load_findings(db, run)
+    state_ids = {
+        s.fingerprint: str(s.id)
+        for s in db.scalars(select(FindingState).where(FindingState.repo_id == run.repo_id))
+    }
     summary = run.summary or {}
     return {
         "run_id": str(run.id),
         "status": run.status,
         "scanners": scanner_rows(run),
-        "counts": count_origins(rows),
+        "counts": {**count_origins(rows), "dismissed": dismissed_count(db, run)},
         "omitted": int(summary.get("findings_omitted") or 0),
         "note": SCANNER_NOTE,
         "findings": [
             {
                 "id": str(f.id),
+                "state_id": state_ids.get(f.fingerprint),
                 "tool": f.tool,
                 "rule_id": f.rule_id,
                 "severity": f.severity,

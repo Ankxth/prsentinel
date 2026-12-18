@@ -81,7 +81,8 @@ class FakeServer:
 
     def __init__(self, fail_first_runs=0, existing_comments=None, runs_status=None,
                  context_status=None, known=(), batch_limit=100, generate_reply=None,
-                 repair_replies=None):
+                 repair_replies=None, skip_reason=None):
+        self.skip_reason = skip_reason
         self.generate_reply = generate_reply
         self.repair_replies = list(repair_replies or [])
         self.context_status = context_status
@@ -122,6 +123,9 @@ class FakeServer:
                         return self._send(503, {"detail": "waking"})
                     if outer.runs_status:
                         return self._send(outer.runs_status, {"detail": "Add this repo first."})
+                    if outer.skip_reason:
+                        return self._send(200, {"contract_version": 1, "skipped": True,
+                                                "reason": outer.skip_reason})
                     return self._send(201, {"contract_version": 1, "run_id": "rid",
                                             "run_token": "run-token", "expires_in": 3600,
                                             "repo": "o/r", "limits": {"max_functions": 50}})
@@ -270,6 +274,24 @@ class RunnerTests(RunnerBase):
         self.addCleanup(server.close)
         self.assertEqual(self.go(self.env(server, pr_event(self.first, fork=True))), 0)
         self.assertEqual(server.requests, [])
+
+    def test_a_skipped_run_stops_quietly_and_posts_nothing(self):
+        server = FakeServer(skip_reason="Drafts are skipped.")
+        self.addCleanup(server.close)
+        self.assertEqual(self.go(self.env(server, pr_event(self.first))), 0)
+        self.assertEqual([r[1] for r in server.requests if r[1].startswith("/v1/")], ["/v1/runs"])
+        self.assertFalse(any("/comments" in r[1] for r in server.requests))
+        with open(self.summary, encoding="utf-8") as handle:
+            self.assertIn("Drafts are skipped.", handle.read())
+
+    def test_the_draft_flag_is_sent(self):
+        server = FakeServer()
+        self.addCleanup(server.close)
+        event = pr_event(self.first)
+        event["pull_request"]["draft"] = True
+        self.go(self.env(server, event))
+        start = [r for r in server.requests if r[1] == "/v1/runs"][0]
+        self.assertTrue(start[2]["draft"])
 
     def test_push_uses_before_sha_and_no_comment(self):
         server = FakeServer()

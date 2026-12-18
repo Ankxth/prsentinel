@@ -16,6 +16,7 @@ from app import __version__
 from app.api import (
     agent,
     context,
+    finding_states,
     findings,
     generate,
     health,
@@ -27,6 +28,7 @@ from app.api import (
     results,
     run_view,
     runs,
+    settings as settings_api,
     triage,
 )
 from app.core.config import get_settings
@@ -59,6 +61,8 @@ def create_app() -> FastAPI:
     app.include_router(triage.router)
     app.include_router(agent.router)
     app.include_router(public.router)
+    app.include_router(finding_states.router)
+    app.include_router(settings_api.router)
     return app
 
 

@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { API_URL, listRuns, PUBLIC_API_URL, updateRepo, type Repo, type Run } from "../lib/api";
+import { listRuns, PUBLIC_API_URL, type Repo, type Run } from "../lib/api";
 import { readCache, writeCache } from "../lib/cache";
-import { openRunPage, reportLink } from "../lib/route";
+import { openRunPage } from "../lib/route";
 import { Chip, Skeleton, Tabs, type Tone } from "./ui";
 
 // The code map is only needed when someone opens that tab.
 const ContextView = lazy(() => import("./ContextView"));
+const FindingsTab = lazy(() => import("./FindingsTab"));
+const SettingsTab = lazy(() => import("./SettingsTab"));
 
 function workflowText(): string {
   return `name: prsentinel
@@ -137,62 +139,7 @@ function RunsList({ repo }: { repo: Repo }) {
   );
 }
 
-function Sharing({ repo }: { repo: Repo }) {
-  const [on, setOn] = useState(repo.public_report);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [owner, name] = repo.full_name.split("/");
-  const badgeUrl = `${API_URL}/badge/${owner}/${name}.svg`;
-  const snippet = `[![PRSentinel](${badgeUrl})](${reportLink(owner, name)})`;
-
-  async function toggle() {
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await updateRepo(repo.id, { public_report: !on });
-      setOn(updated.public_report);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <div>
-      <label className="check">
-        <input type="checkbox" checked={on} disabled={busy} onChange={toggle} />
-        <span>
-          Share a public report and badge for this repository. Anyone with the link can see test results and
-          counts. Security findings, test code and failure details are never shown.
-        </span>
-      </label>
-      {error && <p className="error">{error}</p>}
-      {on && (
-        <>
-          <p className="muted small">
-            Public page: <a href={reportLink(owner, name)}>{reportLink(owner, name)}</a>
-          </p>
-          <p className="muted small">Add this line to your README to show the badge:</p>
-          <pre className="code">{snippet}</pre>
-          <button onClick={copy}>{copied ? "Copied" : "Copy"}</button>
-        </>
-      )}
-    </div>
-  );
-}
-
-type SubTab = "runs" | "map" | "sharing" | "setup";
+type SubTab = "runs" | "findings" | "map" | "settings" | "setup";
 
 export default function RepoPanel({ repo }: { repo: Repo }) {
   const [tab, setTab] = useState<SubTab>("runs");
@@ -201,8 +148,9 @@ export default function RepoPanel({ repo }: { repo: Repo }) {
       <Tabs
         tabs={[
           { id: "runs" as const, label: "Runs" },
+          { id: "findings" as const, label: "Findings" },
           { id: "map" as const, label: "Code map" },
-          { id: "sharing" as const, label: "Sharing" },
+          { id: "settings" as const, label: "Settings" },
           { id: "setup" as const, label: "Setup" },
         ]}
         active={tab}
@@ -214,7 +162,16 @@ export default function RepoPanel({ repo }: { repo: Repo }) {
           <ContextView repo={repo} />
         </Suspense>
       )}
-      {tab === "sharing" && <Sharing repo={repo} />}
+      {tab === "findings" && (
+        <Suspense fallback={<Skeleton lines={3} />}>
+          <FindingsTab repo={repo} />
+        </Suspense>
+      )}
+      {tab === "settings" && (
+        <Suspense fallback={<Skeleton lines={3} />}>
+          <SettingsTab repo={repo} />
+        </Suspense>
+      )}
       {tab === "setup" && <SetupSnippet />}
     </div>
   );

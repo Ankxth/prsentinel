@@ -340,3 +340,39 @@ writing it first when there is none or the file changed (`generated: true`). Ask
 costs nothing. Errors: 404 repo or file not found, 403 AI switched off for the repo, 422 nothing to summarize
 (no readable functions or classes), 429 AI service busy or today's allowance for file summaries used up (feature F; a stored current summary is still returned), 502 AI service failed or sent an unreadable answer,
 503 summaries not switched on for this server (no `GROQ_API_KEY_SUMMARIES`).
+
+## Findings over time, settings and skip rules (Phase 1, W2)
+
+All of these are dashboard-facing (Supabase sign-in, owner only) unless said otherwise. Additions only: the
+contract version stays 1.
+
+**Skip rules at start.** `POST /v1/runs` accepts an optional `draft: bool` (the Action sets it for draft pull
+requests). When the repository's settings say not to run for this event (`run_on` of `push` or `pull_request`
+excludes it, or `skip_drafts` is on and `draft` is true) the server answers 200
+`{"contract_version", "skipped": true, "reason"}` and stores nothing. The Action prints the reason, writes it to
+the job summary, posts no PR comment and exits cleanly. Changed functions in ignored paths are dropped before
+the run is registered.
+
+**Finding states.** One row per finding of a repository (same `fingerprint`), `state` is `open`, `fixed` or
+`dismissed`. A findings report (`POST /v1/runs/{id}/findings`) creates or refreshes the rows; findings in ignored
+paths are dropped first. A finding becomes `fixed` only when a push to the default branch was scanned by the same
+tool (`status: ran`), `omitted` is 0 and the fingerprint is gone; pull request runs never mark anything fixed. A
+fixed finding that returns is open again; a dismissed one stays dismissed.
+
+- `GET /v1/repos/{id}/findings?state=open|fixed|dismissed|all` returns `{counts: {open, fixed, dismissed},
+  findings: [{id, state, tool, rule_id, severity, file, line, message, dismiss_reason, dismiss_note,
+  first_seen_sha, last_seen_sha, last_seen_at, fixed_sha, fixed_at, run_id, triage, proof}], note}`. Most
+  serious first, at most 500. Text fields are untrusted: show them as plain text.
+- `PATCH /v1/findings/{id}` with `{"state": "dismissed", "reason": "false_alarm" | "accepted_risk" |
+  "not_production" | "other", "note": "<=200 chars, optional"}` or `{"state": "open"}`. 422 when dismissing
+  without a reason; 404 when it is not the caller's.
+- Dismissed findings are counted, never listed, in the PR comment and in `GET /v1/runs/{id}/findings`
+  (`counts.dismissed`; each listed finding also carries `state_id`).
+
+**Settings.** `GET` and `PUT /v1/repos/{id}/settings`: `{ignored_paths: [<=20 patterns, relative, no ".."],
+run_on: "both" | "pull_request" | "push", skip_drafts: bool, public_report: bool}`. A folder name ignores
+everything inside it; patterns with `*`, `?` or `[` are matched against the whole path (and, without a slash,
+against the file name). 422 for bad values.
+
+`GET /v1/repos/{id}/usage` returns `{tokens_today: {repo: {used, limit}, account: {used, limit}}, note}`, counted
+from 00:00 UTC (file summaries have their own allowance and are not included).

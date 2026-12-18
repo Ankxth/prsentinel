@@ -104,3 +104,50 @@ class FindingAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+STATES = ("open", "fixed", "dismissed")
+DISMISS_REASONS = ("false_alarm", "accepted_risk", "not_production", "other")
+
+
+class FindingState(Base):
+    """One finding of a repository over time (W2). Runs come and go; this row follows the same
+    finding (same fingerprint) from run to run: open, fixed once a default-branch scan no longer
+    has it, or dismissed by the owner with a reason. The runs' own `findings` rows are untouched.
+    """
+
+    __tablename__ = "finding_states"
+    __table_args__ = (
+        UniqueConstraint("repo_id", "fingerprint", name="uq_finding_states_repo_id_fingerprint"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    repo_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("repos.id", ondelete="CASCADE"), index=True
+    )
+    fingerprint: Mapped[str] = mapped_column(String(64))
+
+    # The latest description of the finding (it can move to another line).
+    tool: Mapped[str] = mapped_column(String(20))
+    rule_id: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(10), default="unknown")
+    file: Mapped[str | None] = mapped_column(String(500))
+    line: Mapped[int | None] = mapped_column(Integer)
+    message: Mapped[str] = mapped_column(String(400))
+
+    # open | fixed | dismissed
+    state: Mapped[str] = mapped_column(String(10), default="open")
+    dismiss_reason: Mapped[str | None] = mapped_column(String(20))
+    dismiss_note: Mapped[str | None] = mapped_column(String(200))
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    first_seen_sha: Mapped[str] = mapped_column(String(64))
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_seen_sha: Mapped[str] = mapped_column(String(64))
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    fixed_sha: Mapped[str | None] = mapped_column(String(64))
+    fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
